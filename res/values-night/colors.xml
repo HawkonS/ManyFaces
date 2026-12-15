@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="notif_title">#FFF3F4F6</color>
+    <color name="notif_text">#FFC7CBD1</color>
+    <color name="notif_meta">#FF9CA3AF</color>
+    <color name="notif_time">#FF8A9099</color>
+</resources>

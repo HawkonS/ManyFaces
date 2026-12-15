@@ -1,0 +1,49 @@
+#!/bin/sh
+# 拦截未经人工确认的推送 —— 约定见仓库根目录 AGENTS.md
+#
+# 放行条件（满足其一）:
+#   1. 环境变量 GIT_PUSH_APPROVED=1（由人手动设置）
+#   2. 有控制终端，且人在提示下输入 yes
+set -eu
+
+if [ "${GIT_PUSH_APPROVED:-0}" = "1" ]; then
+  exit 0
+fi
+
+remote="${1:-origin}"
+url="${2:-}"
+refs="$(cat)"
+
+# 有控制终端 -> 允许人工现场确认
+if ( : </dev/tty ) 2>/dev/null; then
+  printf '\n即将推送到 %s (%s)\n\n' "$remote" "$url" >&2
+  printf '%s\n' "$refs" | while read -r lref lsha rref rsha; do
+    [ -n "${lsha:-}" ] || continue
+    case "$lsha" in
+      0000000000000000000000000000000000000000) continue ;;
+    esac
+    printf '  %s -> %s\n' "$lref" "$rref" >&2
+    git log --oneline -3 "$lsha" 2>/dev/null | sed 's/^/    /' >&2
+  done
+  printf '\n确认推送？输入 yes: ' >&2
+  IFS= read -r answer < /dev/tty || answer=""
+  if [ "$answer" = "yes" ]; then
+    exit 0
+  fi
+  printf '\n已取消推送。\n' >&2
+  exit 1
+fi
+
+cat >&2 <<'MSG'
+拒绝推送：这次推送还没有经过人工确认。
+
+AGENTS.md 约定：
+  1. AI 不主动 push，commit 之后停下等人确认。
+  2. 人确认后，二选一：
+       - 人在自己的终端执行 git push
+       - 或人执行 GIT_PUSH_APPROVED=1 git push
+  3. 一次确认只对当次推送有效，不继承到后续提交或仓库。
+
+如果确实是人在推，带上 GIT_PUSH_APPROVED=1 即可。
+MSG
+exit 1

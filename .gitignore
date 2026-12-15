@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+keystore.properties
+keystore/
+*.iml
+.idea/
+.DS_Store
+dist/
+ManyFaces.properties
+.runtime/
+logs/
+data/
