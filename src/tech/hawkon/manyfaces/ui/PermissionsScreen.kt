@@ -33,16 +33,18 @@ import androidx.compose.ui.unit.dp
 internal fun PermissionsScreen(
     listenerEnabled: Boolean,
     notificationsEnabled: Boolean,
+    usageAccessGranted: Boolean,
     installedAppsDefined: Boolean,
     installedAppsGranted: Boolean,
     onOpenListener: () -> Unit,
     onRequestNotifications: () -> Unit,
+    onRequestUsageAccess: () -> Unit,
     onRequestInstalledApps: () -> Unit,
     onOpenAppDetails: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRecheck: () -> Unit,
 ) {
-    val ready = listenerEnabled && notificationsEnabled &&
+    val ready = listenerEnabled && notificationsEnabled && usageAccessGranted &&
         (!installedAppsDefined || installedAppsGranted)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -90,6 +92,16 @@ internal fun PermissionsScreen(
                     detail = "允许千面在通知栏与锁屏发出通知",
                     granted = notificationsEnabled,
                     onClick = onRequestNotifications,
+                )
+                HorizontalDivider(
+                    Modifier.padding(horizontal = 20.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
+                )
+                PermissionItem(
+                    title = "使用情况访问",
+                    detail = "从桌面直接打开来源 App 后，自动清理对应的千面通知",
+                    granted = usageAccessGranted,
+                    onClick = onRequestUsageAccess,
                 )
                 if (installedAppsDefined) {
                     HorizontalDivider(

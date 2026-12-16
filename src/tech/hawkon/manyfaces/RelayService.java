@@ -3,6 +3,8 @@ package tech.hawkon.manyfaces;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -37,6 +39,8 @@ import java.util.regex.Pattern;
  */
 public class RelayService extends NotificationListenerService {
     private static final String TAG = "NotifyAlias";
+    private static final long USAGE_POLL_INTERVAL_MS = 1000L;
+    private static final long USAGE_POLL_INTERVAL_NO_ACCESS_MS = 5000L;
     private static volatile boolean connected = false;
     private static volatile RelayService instance;
     private NotificationManager nm;
@@ -47,6 +51,14 @@ public class RelayService extends NotificationListenerService {
     private final Map<Integer, String> relayKeyById = new HashMap<>();
     private int nextFreshRelayId = 0x40000000;
     private boolean receiverRegistered = false;
+    private boolean usagePolling = false;
+    private long lastUsagePollAt = 0L;
+    private final Runnable usagePollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            pollUsageForForegroundSource();
+        }
+    };
 
     private final BroadcastReceiver reloadReceiver = new BroadcastReceiver() {
         @Override
@@ -83,6 +95,7 @@ public class RelayService extends NotificationListenerService {
     public void onDestroy() {
         connected = false;
         if (instance == this) instance = null;
+        stopUsagePolling();
         mainHandler.removeCallbacksAndMessages(null);
         regroupedSources.clear();
         relayIdBySourceKey.clear();
@@ -108,6 +121,7 @@ public class RelayService extends NotificationListenerService {
     public void onListenerDisconnected() {
         connected = false;
         AlertPlayer.stop();
+        stopUsagePolling();
         regroupedSources.clear();
         relayIdBySourceKey.clear();
         relayKeyById.clear();
@@ -122,6 +136,7 @@ public class RelayService extends NotificationListenerService {
     /** 重新同步：清掉本应用已发的千面通知，再处理当前仍然活跃的来源通知。 */
     private void refreshFromActive() {
         if (nm == null) return;
+        stopUsagePolling();
         try {
             nm.cancelAll();
         } catch (Throwable ignored) {
@@ -226,6 +241,7 @@ public class RelayService extends NotificationListenerService {
             nm.notify(RelayNotificationBuilder.tagFor(pkg),
                     relayId, relay);
             scheduleGroupSummary(pkg);
+            ensureUsagePolling();
 
             // 之后系统会回调对应 key 的 onNotificationRemoved；那是我们自己撤回造成的，
             // 不能误伤刚发出去的千面通知。
@@ -257,25 +273,12 @@ public class RelayService extends NotificationListenerService {
         StatusBarNotification[] active = null;
         RelayService service = instance;
         if (service != null) service.regroupedSources.remove(sourcePkg);
-        if (service != null) {
-            try {
-                active = service.getActiveNotifications();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (active == null) {
-            try {
-                NotificationManager manager = (NotificationManager)
-                        context.getSystemService(Context.NOTIFICATION_SERVICE);
-                if (manager != null) active = manager.getActiveNotifications();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (active == null) return;
+        NotificationManager manager = (NotificationManager)
+                context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
         try {
-            NotificationManager manager = (NotificationManager)
-                    context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager == null) return;
+            active = manager.getActiveNotifications();
+            if (active == null) return;
             for (StatusBarNotification item : active) {
                 if (item == null) continue;
                 try {
@@ -324,7 +327,7 @@ public class RelayService extends NotificationListenerService {
         String relayTag = RelayNotificationBuilder.tagFor(sourcePkg);
         List<StatusBarNotification> children = new ArrayList<>();
         try {
-            StatusBarNotification[] active = getActiveNotifications();
+            StatusBarNotification[] active = nm.getActiveNotifications();
             if (active != null) {
                 for (StatusBarNotification item : active) {
                     if (item == null) continue;
@@ -388,6 +391,87 @@ public class RelayService extends NotificationListenerService {
             if (nextFreshRelayId == 0) nextFreshRelayId = 1;
         } while (relayKeyById.containsKey(nextFreshRelayId));
         return nextFreshRelayId;
+    }
+
+    private void ensureUsagePolling() {
+        if (usagePolling) return;
+        usagePolling = true;
+        lastUsagePollAt = System.currentTimeMillis();
+        long delay = UsageAccess.isGranted(this)
+                ? USAGE_POLL_INTERVAL_MS : USAGE_POLL_INTERVAL_NO_ACCESS_MS;
+        mainHandler.postDelayed(usagePollRunnable, delay);
+    }
+
+    private void stopUsagePolling() {
+        mainHandler.removeCallbacks(usagePollRunnable);
+        usagePolling = false;
+        lastUsagePollAt = 0L;
+    }
+
+    private Set<String> activeRelaySources() {
+        Set<String> sources = new HashSet<>();
+        try {
+            StatusBarNotification[] active = nm == null ? null : nm.getActiveNotifications();
+            if (active != null) {
+                for (StatusBarNotification item : active) {
+                    if (item == null) continue;
+                    if (!getPackageName().equals(item.getPackageName())) continue;
+                    String sourcePkg =
+                            RelayNotificationBuilder.sourcePkgFromRelayTag(item.getTag());
+                    if (sourcePkg != null && !sourcePkg.isEmpty()) sources.add(sourcePkg);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return sources;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void pollUsageForForegroundSource() {
+        usagePolling = false;
+        if (nm == null) {
+            lastUsagePollAt = 0L;
+            return;
+        }
+        Set<String> sources = activeRelaySources();
+        if (sources.isEmpty()) {
+            lastUsagePollAt = 0L;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long begin = lastUsagePollAt > 0L && lastUsagePollAt <= now ? lastUsagePollAt : now;
+        lastUsagePollAt = now;
+        boolean granted = UsageAccess.isGranted(this);
+        if (granted) {
+            try {
+                UsageStatsManager usage = (UsageStatsManager)
+                        getSystemService(Context.USAGE_STATS_SERVICE);
+                if (usage != null) {
+                    UsageEvents events = usage.queryEvents(begin, now);
+                    if (events != null) {
+                        UsageEvents.Event event = new UsageEvents.Event();
+                        while (events.hasNextEvent()) {
+                            events.getNextEvent(event);
+                            if (event.getEventType()
+                                    != UsageEvents.Event.MOVE_TO_FOREGROUND) continue;
+                            String eventPkg = event.getPackageName();
+                            if (eventPkg != null && sources.remove(eventPkg)) {
+                                clearRelaysForSource(this, eventPkg);
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "usage stats poll failed", t);
+            }
+        }
+        if (activeRelaySources().isEmpty()) {
+            lastUsagePollAt = 0L;
+            return;
+        }
+        usagePolling = true;
+        long delay = granted ? USAGE_POLL_INTERVAL_MS : USAGE_POLL_INTERVAL_NO_ACCESS_MS;
+        mainHandler.postDelayed(usagePollRunnable, delay);
     }
 
     /**

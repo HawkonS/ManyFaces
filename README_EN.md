@@ -35,7 +35,7 @@ It is a native Android 8.0+ client built with Kotlin/Java, Jetpack Compose, and 
 - **Shared display channel**: All rules use the 千面通知 channel, so new rules do not need another system channel setup
 - **Per-source grouping**: Multiple notifications from the same source collapse into one group and expand into individual notifications
 - **Message filter**: Forward only message-style notifications and leave the rest untouched
-- **Tap-through**: Tapping a ManyFaces notification clears that source's forwarded notifications first, then opens the original target (or the source app if unavailable)
+- **Tap-through and auto-clear**: Tapping a ManyFaces notification clears that source's forwarded notifications first, then opens the original target (or the source app if unavailable). Opening the source app directly from the launcher also clears its ManyFaces notifications (requires Usage access)
 - **Online updates**: Check GitHub Releases, download an update, and verify it before installation
 - **Local storage**: Rules, logos, and notification data stay on the device; GitHub is contacted only for update checks
 
@@ -44,7 +44,7 @@ It is a native Android 8.0+ client built with Kotlin/Java, Jetpack Compose, and 
 Requirements: an Android 8.0+ phone. Building from source also needs JDK 17, Android SDK Platform 35, and Build-Tools 35.0.0.
 
 1. Download and install the APK from [Releases](https://github.com/HawkonS/ManyFaces/releases/latest).
-2. Open ManyFaces and enable Notification access, Send notifications, and Installed apps under 「使用前准备」.
+2. Open ManyFaces and enable Notification access, Send notifications, Usage access, and Installed apps under 「使用前准备」.
 3. In 「设置 → 使用前准备 → 渠道设置」, open Heads-up notifications and set Lock screen to Show notification content for 「千面通知」.
 4. Add a rule on the rules page: choose the source app, display name, logo, sound, and vibration.
 5. Tap 「发送测试」 on the rule or wait for a real notification.
@@ -56,6 +56,10 @@ Set System notification → Lock screen to show default and silent conversations
 **Cannot find the app list?**
 
 Go to App info → ManyFaces → Permissions → Installed apps, allow it, then return to the picker. On HyperOS this is a separate MIUI permission in addition to the Android permission.
+
+**Do ManyFaces notifications clear after I open the source app directly from the launcher?**
+
+Yes. Allow ManyFaces under Settings → Before you start → Usage access. ManyFaces uses the system's usage events to detect that the source app returned to the foreground and clears that source's ManyFaces notifications. Without this access, they are cleared only by tapping a ManyFaces notification.
 
 **Why does the system channel show sound None and vibration Off?**
 

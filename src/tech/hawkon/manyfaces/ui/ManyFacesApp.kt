@@ -92,6 +92,7 @@ import tech.hawkon.manyfaces.RelayNotificationBuilder
 import tech.hawkon.manyfaces.RelayService
 import tech.hawkon.manyfaces.Rule
 import tech.hawkon.manyfaces.RuleStore
+import tech.hawkon.manyfaces.UsageAccess
 import tech.hawkon.manyfaces.updates.UpdateHost
 import tech.hawkon.manyfaces.updates.UpdateSettingsRow
 import tech.hawkon.manyfaces.updates.UpdateViewModel
@@ -122,12 +123,13 @@ fun ManyFacesApp(
     val versionKey = resumeTick + refreshTick
     val listenerEnabled = remember(versionKey) { isListenerEnabled(context) }
     val notificationsEnabled = remember(versionKey) { isNotificationsGranted(context) }
+    val usageAccessGranted = remember(versionKey) { UsageAccess.isGranted(context) }
     val installedAppsDefined = remember { definesInstalledAppsPermission(context) }
     val installedAppsGranted = remember(versionKey) {
         !installedAppsDefined || hasInstalledAppsPermission(context)
     }
     val masterEnabled = remember(versionKey) { RuleStore.isMasterEnabled(context) }
-    val ready = listenerEnabled && notificationsEnabled && installedAppsGranted
+    val ready = listenerEnabled && notificationsEnabled && usageAccessGranted && installedAppsGranted
     val rules = remember(versionKey) { RuleStore.loadRules(context) }
     val history = remember(versionKey, historyTick) { ForwardHistoryStore.load(context) }
 
@@ -415,10 +417,12 @@ fun ManyFacesApp(
                 AppScreen.PERMISSIONS -> PermissionsScreen(
                     listenerEnabled = listenerEnabled,
                     notificationsEnabled = notificationsEnabled,
+                    usageAccessGranted = usageAccessGranted,
                     installedAppsDefined = installedAppsDefined,
                     installedAppsGranted = installedAppsGranted,
                     onOpenListener = { openListenerSettings(context) },
                     onRequestNotifications = askNotificationPermission,
+                    onRequestUsageAccess = { openUsageAccessSettings(context) },
                     onRequestInstalledApps = askInstalledAppsPermission,
                     onOpenAppDetails = { openAppDetails(context) },
                     onOpenChannelSettings = { openSharedChannelSettings(context) },

@@ -20,7 +20,7 @@ android {
         applicationId = "tech.hawkon.manyfaces"
         minSdk = 26
         targetSdk = 30
-        versionName = "1.0.1"
+        versionName = "1.0.2"
         versionCode = requireNotNull(versionName).split('.').let { (major, minor, patch) ->
             major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
         }

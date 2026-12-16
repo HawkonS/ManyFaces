@@ -118,6 +118,15 @@ internal fun openListenerSettings(context: Context) {
     }
 }
 
+internal fun openUsageAccessSettings(context: Context) {
+    try {
+        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    } catch (t: Throwable) {
+        toast(context, "无法打开使用情况访问设置：${t.message ?: "未知错误"}")
+        openAppDetails(context)
+    }
+}
+
 internal fun openAppDetails(context: Context) {
     try {
         context.startActivity(
