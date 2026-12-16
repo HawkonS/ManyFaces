@@ -399,10 +399,17 @@ fun ManyFacesApp(
                 )
                 AppScreen.HISTORY -> HistoryScreen(
                     entries = history,
+                    rules = rules,
                     onClear = {
                         ForwardHistoryStore.clear(context)
                         historyTick++
                         toast(context, "已清空转发记录")
+                    },
+                    onOpenEntry = { entry ->
+                        val sourcePkg = ForwardHistoryStore.resolveSourcePkg(context, entry)
+                        if (!openSourceApp(context, sourcePkg)) {
+                            toast(context, "找不到来源 App，可能已卸载")
+                        }
                     },
                 )
                 AppScreen.SETTINGS -> SettingsScreen(

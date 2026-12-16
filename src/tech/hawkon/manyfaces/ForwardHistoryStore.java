@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 本机转发记录：只存显示名称和展示文案，不保存来源包名或来源 App 名称。
+ * 本机转发记录：存显示名称、展示文案和用于点击跳转的来源包名；不显示来源 App 名称。
  * 最多保留最近 200 条，卸载应用时随私有数据一起删除。
  */
 public final class ForwardHistoryStore {
@@ -31,6 +31,8 @@ public final class ForwardHistoryStore {
         public String aliasName = "";
         public String title = "";
         public String text = "";
+        /** 仅用于点击记录时打开来源 App，不展示。 */
+        public String sourcePkg = "";
         public long timestamp = 0L;
         public boolean test = false;
 
@@ -41,6 +43,7 @@ public final class ForwardHistoryStore {
                 o.put("aliasName", aliasName);
                 o.put("title", title);
                 o.put("text", text);
+                o.put("sourcePkg", sourcePkg);
                 o.put("timestamp", timestamp);
                 o.put("test", test);
             } catch (Throwable ignored) {
@@ -54,6 +57,7 @@ public final class ForwardHistoryStore {
             e.aliasName = o.optString("aliasName", "");
             e.title = o.optString("title", "");
             e.text = o.optString("text", "");
+            e.sourcePkg = o.optString("sourcePkg", "");
             e.timestamp = o.optLong("timestamp", 0L);
             e.test = o.optBoolean("test", false);
             if (e.id.isEmpty()) e.id = UUID.randomUUID().toString();
@@ -93,6 +97,7 @@ public final class ForwardHistoryStore {
             text = content.expandedText;
         }
         e.text = text;
+        e.sourcePkg = rule == null || rule.sourcePkg == null ? "" : rule.sourcePkg.trim();
         e.timestamp = System.currentTimeMillis();
         e.test = test;
         list.add(0, e);
@@ -103,6 +108,30 @@ public final class ForwardHistoryStore {
         for (Entry item : list) arr.put(item.toJson());
         prefs(c).edit().putString(KEY_ENTRIES, arr.toString()).apply();
         notifyChanged(c);
+    }
+
+    /**
+     * 打开旧记录时找不到它自己的来源包名，就按显示名称在当前规则里回退查找；
+     * 只有能唯一确定来源 App 时才返回结果。
+     */
+    public static String resolveSourcePkg(Context c, Entry entry) {
+        if (entry == null) return "";
+        if (entry.sourcePkg != null && !entry.sourcePkg.trim().isEmpty()) {
+            return entry.sourcePkg.trim();
+        }
+        if (c == null) return "";
+        String alias = entry.aliasName == null ? "" : entry.aliasName.trim();
+        if (alias.isEmpty()) return "";
+        String found = "";
+        for (Rule rule : RuleStore.loadRules(c)) {
+            if (rule == null || rule.aliasName == null || rule.sourcePkg == null) continue;
+            if (!alias.equals(rule.aliasName.trim())) continue;
+            String pkg = rule.sourcePkg.trim();
+            if (pkg.isEmpty()) continue;
+            if (!found.isEmpty() && !found.equals(pkg)) return "";
+            found = pkg;
+        }
+        return found;
     }
 
     public static synchronized void clear(Context c) {

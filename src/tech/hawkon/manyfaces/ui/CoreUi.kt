@@ -110,6 +110,17 @@ internal fun openUrl(context: Context, url: String) {
     }
 }
 
+internal fun openSourceApp(context: Context, sourcePkg: String): Boolean {
+    if (sourcePkg.isBlank()) return false
+    return try {
+        val intent = context.packageManager.getLaunchIntentForPackage(sourcePkg) ?: return false
+        context.startActivity(intent)
+        true
+    } catch (_: Throwable) {
+        false
+    }
+}
+
 internal fun openListenerSettings(context: Context) {
     try {
         context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

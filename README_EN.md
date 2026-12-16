@@ -31,13 +31,13 @@ It is a native Android 8.0+ client built with Kotlin/Java, Jetpack Compose, and 
 - **Notification alias**: Choose a source app and re-post its notifications with a custom name, logo, title, and body
 - **Source-name cleanup**: Replace the source app name in titles and bodies with the display name and drop summary notifications
 - **Per-rule alerts**: Choose a sound, silence, and vibration per rule; the app plays them when forwarding
-- **Forwarding history**: List each forwarded notification with its display name and text; stored locally and can be cleared
+- **Forwarding history**: Group forwarded notifications into collapsible groups by date or source, showing the rule logo, display name, and text; stored locally and can be cleared. In source groups, the header shows the source app icon and rule logo: tap the source app icon to open that app, tap elsewhere in the header to expand, or tap a record to open its source app
 - **Shared display channel**: All rules use the 千面通知 channel, so new rules do not need another system channel setup
 - **Per-source grouping**: Multiple notifications from the same source collapse into one group and expand into individual notifications
 - **Message filter**: Forward only message-style notifications and leave the rest untouched
 - **Tap-through and auto-clear**: Tapping a ManyFaces notification clears that source's forwarded notifications first, then opens the original target (or the source app if unavailable). Opening the source app directly from the launcher also clears its ManyFaces notifications (requires Usage access)
 - **Online updates**: Check GitHub Releases, download an update, and verify it before installation
-- **Local storage**: Rules, logos, and notification data stay on the device; GitHub is contacted only for update checks
+- **Local storage**: Rules, logos, notification data, and forwarding history stay on the device. The source app package stored with a record is used only to open it on tap; GitHub is contacted only for update checks
 
 ## Quick start
 
@@ -60,6 +60,10 @@ Go to App info → ManyFaces → Permissions → Installed apps, allow it, then 
 **Do ManyFaces notifications clear after I open the source app directly from the launcher?**
 
 Yes. Allow ManyFaces under Settings → Before you start → Usage access. ManyFaces uses the system's usage events to detect that the source app returned to the foreground and clears that source's ManyFaces notifications. Without this access, they are cleared only by tapping a ManyFaces notification.
+
+**Where does tapping a forwarding record go?**
+
+It opens the source app for that record. New records store the source app package locally for this purpose; older records fall back to matching the display name to the current rules. If the source app was uninstalled or an older record cannot be matched uniquely, ManyFaces shows that it cannot find the source app.
 
 **Why does the system channel show sound None and vibration Off?**
 

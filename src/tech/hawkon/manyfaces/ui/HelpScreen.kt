@@ -40,7 +40,7 @@ internal fun HelpScreen() {
         }
         SettingsGroup("隐私与更新") {
             HelpText(
-                "只有检查更新时才会访问 GitHub；规则、LOGO、通知内容与转发记录都只保存在本机。底部「记录」可查看或清空最近转发，最多保留 200 条。",
+                "只有检查更新时才会访问 GitHub；规则、LOGO、通知内容与转发记录都只保存在本机。底部「记录」可查看或清空最近转发，最多保留 200 条；记录里的来源 App 包名只用于点击记录跳转，旧记录会按显示名称匹配当前规则。",
             )
             HelpText("版本 ${BuildConfig.VERSION_NAME} · Apache-2.0")
         }
