@@ -20,8 +20,10 @@ android {
         applicationId = "tech.hawkon.manyfaces"
         minSdk = 26
         targetSdk = 30
-        versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.0.1"
+        versionCode = requireNotNull(versionName).split('.').let { (major, minor, patch) ->
+            major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
+        }
     }
 
     signingConfigs {

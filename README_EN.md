@@ -33,8 +33,9 @@ It is a native Android 8.0+ client built with Kotlin/Java, Jetpack Compose, and 
 - **Per-rule alerts**: Choose a sound, silence, and vibration per rule; the app plays them when forwarding
 - **Forwarding history**: List each forwarded notification with its display name and text; stored locally and can be cleared
 - **Shared display channel**: All rules use the 千面通知 channel, so new rules do not need another system channel setup
+- **Per-source grouping**: Multiple notifications from the same source collapse into one group and expand into individual notifications
 - **Message filter**: Forward only message-style notifications and leave the rest untouched
-- **Tap-through**: Keep the source notification's pending intent when possible, falling back to the source app
+- **Tap-through**: Tapping a ManyFaces notification clears that source's forwarded notifications first, then opens the original target (or the source app if unavailable)
 - **Online updates**: Check GitHub Releases, download an update, and verify it before installation
 - **Local storage**: Rules, logos, and notification data stay on the device; GitHub is contacted only for update checks
 

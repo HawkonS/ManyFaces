@@ -8,16 +8,20 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
-import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,15 +31,21 @@ import java.util.regex.Pattern;
  * 1. 监听来源 App 通知；
  * 2. 读取标题/正文；
  * 3. 取消来源通知；
- * 4. 用本应用 + 当前规则的 RemoteViews 重新发出。
+ * 4. 用本应用 + 当前规则的身份，通过系统标准通知模板重新发出。
  *
  * 不读取或上传任何联网数据；本应用没有 INTERNET 权限。
  */
 public class RelayService extends NotificationListenerService {
     private static final String TAG = "NotifyAlias";
     private static volatile boolean connected = false;
+    private static volatile RelayService instance;
     private NotificationManager nm;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Set<String> suppressedRemovals = new HashSet<>();
+    private final Set<String> regroupedSources = new HashSet<>();
+    private final Map<String, Integer> relayIdBySourceKey = new HashMap<>();
+    private final Map<Integer, String> relayKeyById = new HashMap<>();
+    private int nextFreshRelayId = 0x40000000;
     private boolean receiverRegistered = false;
 
     private final BroadcastReceiver reloadReceiver = new BroadcastReceiver() {
@@ -53,6 +63,7 @@ public class RelayService extends NotificationListenerService {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         RelayNotificationBuilder.cleanupLegacyChannels(this);
         IntentFilter f = new IntentFilter(RuleStore.ACTION_RELOAD);
@@ -71,6 +82,11 @@ public class RelayService extends NotificationListenerService {
     @Override
     public void onDestroy() {
         connected = false;
+        if (instance == this) instance = null;
+        mainHandler.removeCallbacksAndMessages(null);
+        regroupedSources.clear();
+        relayIdBySourceKey.clear();
+        relayKeyById.clear();
         if (receiverRegistered) {
             try {
                 unregisterReceiver(reloadReceiver);
@@ -92,6 +108,9 @@ public class RelayService extends NotificationListenerService {
     public void onListenerDisconnected() {
         connected = false;
         AlertPlayer.stop();
+        regroupedSources.clear();
+        relayIdBySourceKey.clear();
+        relayKeyById.clear();
         // 权限被撤销或系统解绑时清掉我们发出的千面通知，避免留下无法管理的残留。
         try {
             if (nm != null) nm.cancelAll();
@@ -107,6 +126,9 @@ public class RelayService extends NotificationListenerService {
             nm.cancelAll();
         } catch (Throwable ignored) {
         }
+        regroupedSources.clear();
+        relayIdBySourceKey.clear();
+        relayKeyById.clear();
         // 确保每条规则都有独立通知渠道（即使还没有收到过通知）。
         try {
             for (Rule r : RuleStore.loadRules(this)) {
@@ -183,6 +205,10 @@ public class RelayService extends NotificationListenerService {
         if (rule.scrubSourceName) scrubSourceName(rule, c);
 
         try {
+            String sourceKey = sbn.getKey();
+            Integer mappedId = relayIdBySourceKey.get(sourceKey);
+            int relayId = mappedId != null ? mappedId
+                    : RelayNotificationBuilder.idForKey(sourceKey);
             PendingIntent pi;
             try {
                 pi = source.contentIntent;
@@ -190,12 +216,16 @@ public class RelayService extends NotificationListenerService {
                 pi = null;
             }
             if (pi == null) pi = RelayNotificationBuilder.contentIntent(this, pkg, null);
+            pi = RelayNotificationBuilder.relayOpenIntent(this, pkg, pi, relayId);
 
             Notification relay = RelayNotificationBuilder.build(
                     this, rule, c, sbn.getPostTime(), pi, c.category,
-                    source.number, Notification.VISIBILITY_PUBLIC);
+                    source.number, Notification.VISIBILITY_PUBLIC, true);
+            relayIdBySourceKey.put(sourceKey, relayId);
+            relayKeyById.put(relayId, sourceKey);
             nm.notify(RelayNotificationBuilder.tagFor(pkg),
-                    RelayNotificationBuilder.idForKey(sbn.getKey()), relay);
+                    relayId, relay);
+            scheduleGroupSummary(pkg);
 
             // 之后系统会回调对应 key 的 onNotificationRemoved；那是我们自己撤回造成的，
             // 不能误伤刚发出去的千面通知。
@@ -218,6 +248,146 @@ public class RelayService extends NotificationListenerService {
         } catch (Throwable t) {
             Log.w(TAG, "cancelNotification failed", t);
         }
+    }
+
+    /** 从任意一条千面通知进入来源 App 时，清掉该来源的全部千面替代通知，避免读完仍显示未读。 */
+    static void clearRelaysForSource(Context context, String sourcePkg) {
+        if (context == null || sourcePkg == null || sourcePkg.isEmpty()) return;
+        String tag = RelayNotificationBuilder.tagFor(sourcePkg);
+        StatusBarNotification[] active = null;
+        RelayService service = instance;
+        if (service != null) service.regroupedSources.remove(sourcePkg);
+        if (service != null) {
+            try {
+                active = service.getActiveNotifications();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (active == null) {
+            try {
+                NotificationManager manager = (NotificationManager)
+                        context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (manager != null) active = manager.getActiveNotifications();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (active == null) return;
+        try {
+            NotificationManager manager = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            for (StatusBarNotification item : active) {
+                if (item == null) continue;
+                try {
+                    if (context.getPackageName().equals(item.getPackageName())
+                            && tag.equals(item.getTag())) {
+                        if (service != null) {
+                            String sourceKey = service.relayKeyById.remove(item.getId());
+                            if (sourceKey != null) {
+                                Integer mapped = service.relayIdBySourceKey.get(sourceKey);
+                                if (mapped != null && mapped == item.getId()) {
+                                    service.relayIdBySourceKey.remove(sourceKey);
+                                }
+                            }
+                        }
+                        manager.cancel(tag, item.getId());
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            manager.cancel(RelayNotificationBuilder.groupTagFor(sourcePkg),
+                    RelayNotificationBuilder.GROUP_SUMMARY_ID);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void scheduleGroupSummary(String sourcePkg) {
+        if (sourcePkg == null || sourcePkg.isEmpty()) return;
+        // NotificationListenerService 的活跃列表在 nm.notify 之后可能晚一拍；
+        // 延后一点再数，避免组摘要少算一条。
+        mainHandler.postDelayed(() -> updateGroupSummary(sourcePkg), 300);
+    }
+
+    /** 统计同一来源仍在显示的替代通知，并刷新或移除组摘要。 */
+    private void updateGroupSummary(String sourcePkg) {
+        if (nm == null || sourcePkg == null) return;
+        Rule rule = RuleStore.findRuleBySource(this, sourcePkg);
+        String summaryTag = RelayNotificationBuilder.groupTagFor(sourcePkg);
+        if (rule == null) {
+            regroupedSources.remove(sourcePkg);
+            try {
+                nm.cancel(summaryTag, RelayNotificationBuilder.GROUP_SUMMARY_ID);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        String relayTag = RelayNotificationBuilder.tagFor(sourcePkg);
+        List<StatusBarNotification> children = new ArrayList<>();
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active != null) {
+                for (StatusBarNotification item : active) {
+                    if (item == null) continue;
+                    if (getPackageName().equals(item.getPackageName())
+                            && relayTag.equals(item.getTag())) {
+                        children.add(item);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            return;
+        }
+        int count = children.size();
+        if (count < 2) {
+            regroupedSources.remove(sourcePkg);
+            try {
+                nm.cancel(summaryTag, RelayNotificationBuilder.GROUP_SUMMARY_ID);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        try {
+            if (!regroupedSources.contains(sourcePkg)) {
+                // Android 不会在锁屏/通知栏展开时把已显示的顶部通知再移进组。
+                // 首次成组时把子通知换成全新的通知 ID 重新发布，让它们成为新通知。
+                regroupedSources.add(sourcePkg);
+                List<Integer> freshIds = new ArrayList<>();
+                for (int i = 0; i < children.size(); i++) freshIds.add(freshRelayId());
+                for (StatusBarNotification child : children) {
+                    nm.cancel(relayTag, child.getId());
+                }
+                for (int i = 0; i < children.size(); i++) {
+                    StatusBarNotification child = children.get(i);
+                    String sourceKey = relayKeyById.remove(child.getId());
+                    int freshId = freshIds.get(i);
+                    if (sourceKey != null) {
+                        relayIdBySourceKey.put(sourceKey, freshId);
+                        relayKeyById.put(freshId, sourceKey);
+                    }
+                    try {
+                        nm.notify(relayTag, freshId, child.getNotification());
+                    } catch (Throwable t) {
+                        Log.w(TAG, "regroup child notify failed", t);
+                    }
+                }
+                Notification summary = RelayNotificationBuilder.buildGroupSummary(
+                        this, rule, count);
+                nm.notify(summaryTag, RelayNotificationBuilder.GROUP_SUMMARY_ID, summary);
+                return;
+            }
+            Notification summary = RelayNotificationBuilder.buildGroupSummary(
+                    this, rule, count);
+            nm.notify(summaryTag, RelayNotificationBuilder.GROUP_SUMMARY_ID, summary);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private int freshRelayId() {
+        do {
+            nextFreshRelayId++;
+            if (nextFreshRelayId == 0) nextFreshRelayId = 1;
+        } while (relayKeyById.containsKey(nextFreshRelayId));
+        return nextFreshRelayId;
     }
 
     /**
@@ -299,7 +469,25 @@ public class RelayService extends NotificationListenerService {
         } catch (Throwable t) {
             return;
         }
-        if (pkg == null || pkg.isEmpty() || getPackageName().equals(pkg)) return;
+        if (pkg == null || pkg.isEmpty()) return;
+        if (getPackageName().equals(pkg)) {
+            String sourcePkg = null;
+            try {
+                sourcePkg = RelayNotificationBuilder.sourcePkgFromRelayTag(sbn.getTag());
+            } catch (Throwable ignored) {
+            }
+            if (sourcePkg != null && !sourcePkg.isEmpty()) {
+                String removedKey = relayKeyById.remove(sbn.getId());
+                if (removedKey != null) {
+                    Integer mapped = relayIdBySourceKey.get(removedKey);
+                    if (mapped != null && mapped == sbn.getId()) {
+                        relayIdBySourceKey.remove(removedKey);
+                    }
+                }
+                scheduleGroupSummary(sourcePkg);
+            }
+            return;
+        }
         String key = sbn.getKey();
         synchronized (suppressedRemovals) {
             if (suppressedRemovals.remove(key)) {

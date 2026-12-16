@@ -20,7 +20,7 @@ import java.io.OutputStream;
 /**
  * 处理用户选择的 LOGO：
  * - 保存为 256x256 的 PNG（等比居中，透明底）；
- * - 给自定义通知的 RemoteViews 生成彩色 LOGO；
+ * - 给通知的大图标生成彩色 LOGO；
  * - 给状态栏生成白色轮廓小图标。
  */
 public final class IconUtils {

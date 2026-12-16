@@ -12,21 +12,13 @@ import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.provider.Settings;
-import android.view.View;
-import android.widget.RemoteViews;
-
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 
 /**
- * 用本应用自己的 RemoteViews 构造通知。
+ * 用系统标准通知模板构造通知。
  *
- * 关键点：targetSdk=30。Android 12 对 targetSdk>=31 的自定义通知会强制套系统模板
- * （会显示系统解析出的应用名）；target 30 仍可使用完整自定义布局，
- * 因此标题栏里的名称/LOGO 可以由用户按规则设置。
+ * 关键点：不使用自定义 contentView。HyperOS 的 MiuiPromoter 会把所有带自定义
+ * contentView 的通知提升到顶层，导致同一来源的通知无法折叠成组。
  */
 public final class RelayNotificationBuilder {
     /** Rule.soundUri 的“系统默认提示音”占位值。空字符串表示静音。 */
@@ -39,6 +31,9 @@ public final class RelayNotificationBuilder {
     public static final String TEST_TAG = "alias_test";
     public static final int TEST_ID = 0x4E4F5449; // "NOTI"
     private static final String TAG_PREFIX = "alias_relay:";
+    private static final String GROUP_KEY_PREFIX = "manyfaces:";
+    private static final String GROUP_TAG_PREFIX = "alias_group:";
+    public static final int GROUP_SUMMARY_ID = 0x4D46534D; // "MFSM"
 
     private RelayNotificationBuilder() {
     }
@@ -52,6 +47,19 @@ public final class RelayNotificationBuilder {
 
     public static String displayChannelId() {
         return DISPLAY_CHANNEL_ID;
+    }
+
+    public static String groupKeyFor(String sourcePkg) {
+        return GROUP_KEY_PREFIX + (sourcePkg == null ? "" : sourcePkg);
+    }
+
+    public static String groupTagFor(String sourcePkg) {
+        return GROUP_TAG_PREFIX + (sourcePkg == null ? "" : sourcePkg);
+    }
+
+    public static String sourcePkgFromRelayTag(String tag) {
+        if (tag == null || !tag.startsWith(TAG_PREFIX)) return null;
+        return tag.substring(TAG_PREFIX.length());
     }
 
     /** null 表示静音；“default”解析为系统当前默认通知铃声；其余按 Uri 解析。 */
@@ -174,43 +182,68 @@ public final class RelayNotificationBuilder {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** 点击千面通知时先经过透明跳板清理同源替代通知，再交回来源通知原来的跳转目标。 */
+    public static PendingIntent relayOpenIntent(Context ctx, String sourcePkg,
+                                                PendingIntent original, int requestCode) {
+        Intent intent = new Intent(ctx, RelayOpenActivity.class);
+        intent.setData(Uri.parse("manyfaces://relay-open/"
+                + Uri.encode(sourcePkg == null ? "" : sourcePkg) + "/" + requestCode));
+        intent.putExtra(RelayOpenActivity.EXTRA_SOURCE_PACKAGE, sourcePkg);
+        intent.putExtra(RelayOpenActivity.EXTRA_ORIGINAL_INTENT, original);
+        return PendingIntent.getActivity(ctx, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     public static Notification build(Context ctx, Rule rule, NotificationContent c,
                                      long when, PendingIntent contentIntent,
                                      String sourceCategory, int number, int visibility) {
+        return build(ctx, rule, c, when, contentIntent, sourceCategory, number, visibility, false);
+    }
+
+    public static Notification build(Context ctx, Rule rule, NotificationContent c,
+                                     long when, PendingIntent contentIntent,
+                                     String sourceCategory, int number, int visibility,
+                                     boolean grouped) {
         ensureRuleChannel(ctx, rule);
         if (when <= 0) when = System.currentTimeMillis();
-        String time = formatWhen(when);
         String title = c.title == null ? "" : c.title;
         String collapsed = c.collapsedText == null ? "" : c.collapsedText;
         String expanded = c.expandedText == null || c.expandedText.isEmpty() ? collapsed : c.expandedText;
+        String displayTitle = rule.aliasName == null ? "" : rule.aliasName;
+        String body = collapsed;
+        String bigBody = expanded;
+        if (!title.isEmpty() && !title.equals(displayTitle)) {
+            body = collapsed.isEmpty() ? title : title + "：" + collapsed;
+            bigBody = expanded.isEmpty() ? title : title + "：" + expanded;
+        }
 
-        int logoPx = Math.max(48, Math.round(24f * ctx.getResources().getDisplayMetrics().density));
+        int logoPx = Math.max(64, Math.round(36f * ctx.getResources().getDisplayMetrics().density));
         Bitmap logo = IconUtils.loadLogo(ctx, rule, logoPx);
 
-        RemoteViews small = new RemoteViews(ctx.getPackageName(), R.layout.notification_collapsed);
-        RemoteViews big = new RemoteViews(ctx.getPackageName(), R.layout.notification_expanded);
-        RemoteViews heads = new RemoteViews(ctx.getPackageName(), R.layout.notification_heads_up);
-        bind(small, rule, logo, time, title, collapsed);
-        bind(big, rule, logo, time, title, expanded);
-        bind(heads, rule, logo, time, title, collapsed);
-
+        // HyperOS 的 MiuiPromoter 会把带自定义 contentView 的通知提升出组，
+        // 因此使用系统标准模板（contentView 为 null），才能让同一来源的通知正常折叠。
         Notification.Builder b = new Notification.Builder(ctx, channelIdFor(rule))
                 .setSmallIcon(IconUtils.smallIcon(ctx, rule))
-                .setContentTitle(title)
-                .setContentText(collapsed)
+                .setContentTitle(displayTitle)
+                .setContentText(body)
                 .setWhen(when)
                 .setShowWhen(false)
                 .setAutoCancel(true)
                 .setLocalOnly(true)
                 .setVisibility(visibility)
-                .setContentIntent(contentIntent)
-                .setCustomContentView(small)
-                .setCustomBigContentView(big)
-                .setCustomHeadsUpContentView(heads);
+                .setContentIntent(contentIntent);
+        if (logo != null) {
+            b.setLargeIcon(logo);
+        }
         if (sourceCategory != null) b.setCategory(sourceCategory);
         if (number > 0) b.setNumber(number);
-        if (!collapsed.isEmpty()) {
-            b.setStyle(new Notification.BigTextStyle().bigText(expanded));
+        if (grouped) {
+            b.setGroup(groupKeyFor(rule.sourcePkg));
+            // 系统提醒交给组摘要，避免每个子通知各弹一次 HeadsUp、被逐条提升出组。
+            b.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+        }
+        if (!body.isEmpty()) {
+            b.setStyle(new Notification.BigTextStyle().bigText(bigBody));
         }
         Notification n = b.build();
         // 只有系统通知才有；作为防泄漏兜底清掉。
@@ -218,31 +251,28 @@ public final class RelayNotificationBuilder {
         return n;
     }
 
-    private static void bind(RemoteViews v, Rule rule, Bitmap logo, String time,
-                             String title, String text) {
-        v.setTextViewText(R.id.notif_alias, rule.aliasName);
-        v.setTextViewText(R.id.notif_time, time);
-        v.setTextViewText(R.id.notif_title, title);
-        v.setTextViewText(R.id.notif_text, text);
-        if (logo != null) {
-            v.setImageViewBitmap(R.id.notif_logo, logo);
-        } else {
-            v.setImageViewResource(R.id.notif_logo, R.drawable.ic_app_logo);
-        }
-        if (title.isEmpty()) v.setViewVisibility(R.id.notif_title, View.GONE);
-        if (text.isEmpty()) v.setViewVisibility(R.id.notif_text, View.GONE);
-    }
-
-    private static String formatWhen(long when) {
-        Calendar now = Calendar.getInstance();
-        Calendar t = Calendar.getInstance();
-        t.setTimeInMillis(when);
-        Locale loc = Locale.getDefault();
-        boolean sameYear = now.get(Calendar.YEAR) == t.get(Calendar.YEAR);
-        boolean sameDay = sameYear && now.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR);
-        if (sameDay) return new SimpleDateFormat("HH:mm", loc).format(new Date(when));
-        if (sameYear) return new SimpleDateFormat("M月d日 HH:mm", loc).format(new Date(when));
-        return new SimpleDateFormat("yyyy年M月d日 HH:mm", loc).format(new Date(when));
+    /** 同一来源的一组替代通知的组摘要；真实文案由系统从各子通知中提取。 */
+    public static Notification buildGroupSummary(Context ctx, Rule rule, int count) {
+        ensureRuleChannel(ctx, rule);
+        String title = Math.max(1, count) + " 条新通知";
+        Notification.Builder b = new Notification.Builder(ctx, channelIdFor(rule))
+                .setSmallIcon(IconUtils.smallIcon(ctx, rule))
+                .setContentTitle(rule.aliasName == null ? "" : rule.aliasName)
+                .setContentText(title + " · 点击展开")
+                .setContentIntent(relayOpenIntent(ctx, rule.sourcePkg, null,
+                        GROUP_SUMMARY_ID))
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(false)
+                .setAutoCancel(true)
+                .setLocalOnly(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setNumber(Math.max(1, count))
+                .setGroup(groupKeyFor(rule.sourcePkg))
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+        Notification n = b.build();
+        n.extras.remove("android.substName");
+        return n;
     }
 
     /** 从主界面发一条测试通知，用来看锁屏和通知栏里的实际效果。 */
