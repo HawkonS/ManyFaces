@@ -58,6 +58,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -591,7 +592,8 @@ private fun HomeScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = RoundedCornerShape(22.dp),
             ) {
                 Row(
@@ -601,16 +603,14 @@ private fun HomeScreen(
                 ) {
                     Box(
                         Modifier.size(46.dp).clip(CircleShape).background(
-                            if (masterEnabled) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .14f),
                         ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Outlined.Notifications,
                             null,
-                            tint = if (masterEnabled) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -623,10 +623,21 @@ private fun HomeScreen(
                         Text(
                             if (masterEnabled) "总开关已开启" else "总开关已关闭",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .78f),
                         )
                     }
-                    Switch(checked = masterEnabled, onCheckedChange = onMasterChange)
+                    Switch(
+                        checked = masterEnabled,
+                        onCheckedChange = onMasterChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedTrackColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            checkedBorderColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .28f),
+                            uncheckedBorderColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .55f),
+                        ),
+                    )
                 }
             }
         }
