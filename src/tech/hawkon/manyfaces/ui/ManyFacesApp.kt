@@ -740,6 +740,13 @@ private fun RuleCard(
         if (rule.logoPath.isBlank()) null
         else runCatching { IconUtils.loadLogo(context, rule, 160) }.getOrNull()?.asImageBitmap()
     }
+    val soundOn = !rule.soundUri.isNullOrBlank()
+    val noticeMode = when {
+        soundOn && rule.vibrate -> "响铃 · 震动"
+        soundOn -> "仅响铃"
+        rule.vibrate -> "仅震动"
+        else -> "无通知"
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -783,14 +790,6 @@ private fun RuleCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        "提示音：" + RelayNotificationBuilder.describeSound(context, rule.soundUri) +
-                            " · 振动：" + (if (rule.vibrate) "开" else "关"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
                 Switch(checked = rule.enabled, onCheckedChange = onToggle)
             }
@@ -800,14 +799,16 @@ private fun RuleCard(
             ) {
                 TextButton(onClick = onEdit) { Text("编辑") }
                 TextButton(onClick = onTest) { Text("发送测试") }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        "删除",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                TextButton(onClick = onDelete) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
                 }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    noticeMode,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
     }
