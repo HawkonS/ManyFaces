@@ -24,6 +24,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '12266719'
@@ -36,5 +37,21 @@ jobs:
           languages: java-kotlin
           build-mode: manual
       - name: Build Android app
-        run: ./gradlew --no-daemon --no-configuration-cache assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            log_file="$RUNNER_TEMP/gradle-codeql-$attempt.log"
+            if ./gradlew --no-daemon --no-configuration-cache assembleDebug 2>&1 | tee "$log_file"; then
+              exit 0
+            fi
+            if ! grep -Eq 'status code 429|Could not (GET|HEAD)|Could not resolve all (artifacts|dependencies|files)|Connection (reset|timed out)|Read timed out' "$log_file"; then
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Gradle dependency download failed (attempt $attempt); retrying in $((attempt * 20)) seconds"
+              sleep "$((attempt * 20))"
+            fi
+          done
+          exit 1
       - uses: github/codeql-action/analyze@v4
